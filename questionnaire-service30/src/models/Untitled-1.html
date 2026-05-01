@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Hand Tracking Box</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: #111; }
+
+    #box {
+      width: 80px;
+      height: 80px;
+      background: red;
+      border-radius: 8px;
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      transition: left 0.05s, top 0.05s; /* smooth micro-lag */
+      pointer-events: none;
+    }
+
+    #overlay-container {
+      position: fixed;
+      bottom: 10px;
+      right: 10px;
+      border: 2px solid white;
+    }
+
+    video { display: block; width: 200px; }
+
+    canvas#overlay {
+      position: absolute;
+      top: 0; left: 0;
+      width: 200px;
+      height: 150px;
+    }
+
+    #status {
+      position: fixed;
+      top: 10px;
+      left: 10px;
+      color: lime;
+      font-family: monospace;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+
+<div id="box"></div>
+
+<div id="overlay-container">
+  <video id="video" autoplay playsinline width="200" height="150"></video>
+  <canvas id="overlay" width="200" height="150"></canvas>
+</div>
+
+<div id="status">Initializing...</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+
+<script>
+window.addEventListener('load', () => {
+  const video   = document.getElementById('video');
+  const box     = document.getElementById('box');
+  const status  = document.getElementById('status');
+  const overlay = document.getElementById('overlay');
+  const ctx     = overlay.getContext('2d');
+
+  const BOX_W = 80, BOX_H = 80;
+
+  const hands = new Hands({
+    locateFile: file =>
+      `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+  });
+
+  hands.setOptions({
+    maxNumHands: 1,
+    modelComplexity: 1,
+    minDetectionConfidence: 0.7,
+    minTrackingConfidence: 0.5
+  });
+
+  hands.onResults(results => {
+    // --- Draw debug overlay ---
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+
+    if (results.multiHandLandmarks?.length > 0) {
+      const landmarks = results.multiHandLandmarks[0];
+
+      // Draw skeleton on the small preview
+      drawConnectors(ctx, landmarks, HAND_CONNECTIONS, { color: '#00FF00', lineWidth: 1 });
+      drawLandmarks(ctx, landmarks, { color: '#FF0000', lineWidth: 1, radius: 2 });
+
+      // Index fingertip = landmark 8
+      const tip = landmarks[8];
+
+      // FIX 1: flip X so movement matches what you see
+      const x = (1 - tip.x) * window.innerWidth;
+      const y = tip.y * window.innerHeight;
+
+      // FIX 2: offset by half box size so fingertip = box center
+      box.style.left = `${x - BOX_W / 2}px`;
+      box.style.top  = `${y - BOX_H / 2}px`;
+
+      status.textContent = `✋ Detected | fingertip: (${x.toFixed(0)}, ${y.toFixed(0)})`;
+    } else {
+      status.textContent = '👀 No hand detected';
+    }
+  });
+
+  const camera = new Camera(video, {
+    onFrame: async () => {
+      await hands.send({ image: video });
+    },
+    width: 640,
+    height: 480
+  });
+
+  camera.start()
+    .then(() => status.textContent = '📷 Camera started — show your hand!')
+    .catch(err => status.textContent = `❌ Camera error: ${err.message}`);
+});
+</script>
+
+</body>
+</html>
